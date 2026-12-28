@@ -327,6 +327,12 @@ Instrument one affected actor while it crosses a slope at different distances.
 
 The repository contains the NVSE entry points, local hook logic, RTM SafeWrite sources, standalone build files, GPL-3.0 license, notice, and credits. No binary is kept in the repository; the release workflow builds `CreatureTerrainTiltFix.dll` from source.
 
+`build.sh` reads `CXX`, `MINGW_ROOT` and `MINGW_GCC_LIB` if the toolchain is not in the usual place. With MSVC: `cmake -S . -B build`, then `cmake --build build --config Release`. Both write `build/CreatureTerrainTiltFix.dll`.
+
+The plugin validates all three hook sites before patching any of them. `logs\CreatureTerrainTiltFix.log` then says `All fixes installed.` or, for each site that did not match, its address and first six bytes, followed by `No fix installed`.
+
+It imports `KERNEL32`, `USER32` (`wvsprintfA` for the log, `MessageBoxA` in SafeWrite) and the C runtime: `msvcrt.dll` in the CI-built release, `api-ms-win-crt-*` (UCRT) in a build with a UCRT MinGW toolchain.
+
 Verified during development:
 
 - Standalone builds succeed.
