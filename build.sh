@@ -44,5 +44,5 @@ mkdir -p "${root}/build"
   "${root}/src/support/log.cpp" \
   "${root}/src/support/modules.cpp" \
   -Wl,-e,_DllMain@12 \
-  -Wl,--start-group -lkernel32 -lmsvcrt -lmingwex -lgcc -luser32 -Wl,--end-group \
+  -Wl,--start-group -lkernel32 -lmsvcrt -lmingwex -lmingw32 -lgcc -luser32 -Wl,--end-group \
   -o "${root}/build/CreatureTerrainTiltFix.dll"
