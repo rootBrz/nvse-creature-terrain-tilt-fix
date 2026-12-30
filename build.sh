@@ -20,7 +20,6 @@ mkdir -p "${root}/build"
   --target=i686-w64-windows-gnu \
   --sysroot="${mingw}" \
   -std=c++20 \
-  -fasm-blocks \
   -fms-extensions \
   -O2 \
   -Wno-invalid-constexpr \
@@ -31,11 +30,19 @@ mkdir -p "${root}/build"
   "${cxx_includes[@]}" \
   -I"${mingw}/include" \
   -I"${root}" \
+  -I"${root}/src" \
   -L"${gcc_lib}" \
   -L"${mingw}/lib" \
   -include "${root}/compat.hpp" \
-  "${root}/main.cpp" \
-  "${root}/shared/SafeWrite/SafeWrite.cpp" \
+  "${root}/src/main.cpp" \
+  "${root}/src/stutter_fix.cpp" \
+  "${root}/src/tilt_fix.cpp" \
+  "${root}/src/height_fix.cpp" \
+  "${root}/src/corpse_fix.cpp" \
+  "${root}/src/hooks.cpp" \
+  "${root}/src/game/ragdoll.cpp" \
+  "${root}/src/support/log.cpp" \
+  "${root}/src/support/modules.cpp" \
   -Wl,-e,_DllMain@12 \
   -Wl,--start-group -lkernel32 -lmsvcrt -lmingwex -lgcc -luser32 -Wl,--end-group \
   -o "${root}/build/CreatureTerrainTiltFix.dll"

@@ -10,7 +10,7 @@ The current plugin, **Creature Terrain Tilt Fix v106**, addresses that specific 
 
 The fix is limited to horizontal/probe controllers (`controller +0x414 & 1`). Other controller types and several related defects remain outside its scope.
 
-Version 2.0 added two further changes found later with runtime logs: the tilt-angle divisor (section 11) and the repaired ragdoll penetration recovery (section 14, with the investigation behind it in sections 12 and 13). The divisor change was later reverted because it over-amplified discontinuous rock samples; the ragdoll repair remains. Sections 1 to 10 describe version 106 and are unchanged.
+Version 2.0 added two further changes found later with runtime logs: the tilt-angle divisor (section 11) and the repaired ragdoll penetration recovery (section 14, with the investigation behind it in sections 12 and 13). The divisor change was later reverted because it over-amplified discontinuous rock samples; the ragdoll repair remains. Sections 1 to 9 describe version 106. Section 15 describes the 3.0 code, which replaces the implementation in section 14.
 
 ## 1. Rejected hypothesis: `0x008CD780`
 
@@ -240,7 +240,7 @@ This is a controller-shape test, not an ant test.
 
 ### Detour compatibility
 
-The project uses RTM’s `HookUtils::CallDetour`. It reads and preserves the existing call target before replacing it. Earlier detours therefore remain in the chain.
+Versions 103 and 106 to 2.3 used RTM’s `HookUtils::CallDetour`; 3.0 uses the small `HookCall` in `src/hooks.cpp`. Both do the same: it reads and preserves the existing call target before replacing it. Earlier detours therefore remain in the chain.
 
 Later plugins must also preserve the current target. Compatibility cannot be guaranteed with a later plugin that blindly overwrites the call.
 
@@ -325,13 +325,13 @@ Instrument one affected actor while it crosses a slope at different distances.
 
 ## 10. Current packaging and verification
 
-The repository contains the NVSE entry points, local hook logic, RTM SafeWrite sources, standalone build files, GPL-3.0 license, notice, and credits. No binary is kept in the repository; the release workflow builds `CreatureTerrainTiltFix.dll` from source.
+The repository contains the NVSE entry points, local hook logic, standalone build files, GPL-3.0 license, notice, and credits. No binary is kept in the repository; the release workflow builds `CreatureTerrainTiltFix.dll` from source.
 
 `build.sh` reads `CXX`, `MINGW_ROOT` and `MINGW_GCC_LIB` if the toolchain is not in the usual place. With MSVC: `cmake -S . -B build`, then `cmake --build build --config Release`. Both write `build/CreatureTerrainTiltFix.dll`.
 
-The plugin validates all three hook sites before patching any of them. `logs\CreatureTerrainTiltFix.log` then says `All fixes installed.` or, for each site that did not match, its address and first six bytes, followed by `No fix installed`.
+The plugin runs only on runtime `0x040020D0` (1.4.0.525). It hooks six calls independently and `logs\CreatureTerrainTiltFix.log` says for each whether it was installed. On the first frame, when every plugin has loaded, it checks them again: still in place, hooked again by a plugin that keeps our hook, or replaced. Changes come with the DLL name and the code bytes. Not detected: a change after the first frame, a plugin that keeps the address of our hook without calling it, and one that patches the surrounding functions elsewhere.
 
-It imports `KERNEL32`, `USER32` (`wvsprintfA` for the log, `MessageBoxA` in SafeWrite) and the C runtime: `msvcrt.dll` in the CI-built release, `api-ms-win-crt-*` (UCRT) in a build with a UCRT MinGW toolchain.
+It imports `KERNEL32`, `USER32` (`wvsprintfA` for the log) and the C runtime: `msvcrt.dll` in the CI-built release, `api-ms-win-crt-*` (UCRT) in a build with a UCRT MinGW toolchain.
 
 Verified during development:
 
@@ -532,3 +532,90 @@ This recovery does not separate a corpse from another corpse. The detection rayc
 ### How to check it
 
 First repeat the `killall` test on slopes: corpses must not sink, stretch or twitch. Then kill something so that it falls against or into a rock, wall or large object. Expected: the part that is inside slides out and the corpse settles. Wrong: the corpse keeps sliding through geometry, hovers, or ends up inside the object. Finally, bury a corpse with a command, wait more than 5 s, and drag it with Z: recovery must reactivate, and releasing it must let detection become clear and restore collision. If it is wrong, the remedies in sections 12 and 13 are the fallback.
+
+## 15. Letting the engine carry the ragdoll (version 3.0)
+
+Found by static analysis. **Not yet run in game.** It replaces the implementation in section 14; the diagnosis there still holds.
+
+`bhkRagdollPenetrationUtil::Update` (`0x00CA1410`) already does what the carry step did, for every bone in state 1 ("crossing"). At `0x00CA18EC`..`0x00CA1A88` it applies `mass * (fDesiredVel - velocity . normal)` along the normal of the contact record for that bone, clamped to `fImpulseLimit`. Applied at the centre of mass, that impulse sets the normal component of the velocity to `fDesiredVel`, keeps the tangential part and adds no spin. The stock result is bad only because one bone gets it, at the hit point.
+
+One hook on the detection call (`0x00CA175E`) therefore covers the corpse fix. After a detected penetration it:
+
+- sets every bone that has a body to state 1 (`detector +0x18`, count `+0x1C`);
+- rewrites the contact list (`entry +0x14`) with one record per bone: bone index at `+0x00`, the body's centre of mass (`body +0x140`) at `+0x10`, the averaged normal at `+0x20`. Every such bone needs a record: without one the engine applies the impulse at the world origin. The list is grown with `hkArrayUtil::_reserve` (`0x00C908C0`).
+
+The time limit: `util +0x28` (window length) is set to the maximum on every detection. The first detection always happens, because `Initialize` (`0x00CA2AD0`; called on death at `0x0089F28A`) and `ResetSystems` (`0x00CA0CD0`; called on load) mark the entry active, and an active entry ignores the window. The hook at `0x009782DA` is no longer needed.
+
+Sleeping ragdolls skip the raycasts if the previous check was clear (`entry +0x20`). A buried corpse that is asleep when a save loads is still checked, because loading marks it active; the push then wakes it.
+
+Differences from 2.3:
+
+- The player and knocked-down actors are recovered the same way, without a time limit. `Update` skips ragdolls with keyframed bones, so actors that are not ragdolled are not affected.
+- The push is limited by `fImpulseLimit`. Heavy or fast bones may need several frames.
+- A sleeping corpse still costs the stock pose calculation every frame.
+
+### The wrong push direction
+
+Section 14 blamed the hit order in `castRay` (`0x00CA1C50`). The larger cause is which way the normal faces:
+
+| Surface | Hit from | Normal |
+| ------- | -------- | ------ |
+| Terrain (`0x00D24B50`) | above only | up, always right |
+| Convex shapes (`0x00C9DE40`, `0x00D592A0`) | outside only | outwards, always right |
+| Mesh triangles (`0x00D20A70`) | both sides | flipped at `0x00D20D56` to face the start of the ray |
+
+`castRay` first casts from the parent bone to the child, and the other way only if that hits nothing. So a mesh normal always faces the parent bone. If the parent is the buried one (a pelvis under a floor), the push goes further in. Terrain does not have this problem, which is why the tests on slopes passed.
+
+For each contact, `WayOut` in `src/corpse_fix.cpp` casts a short ray (0.2 units, through the hit point) from behind the surface with the same engine function (vtable slot 1 of the util, `0x010C7328`; phantom at `detector +0x10`). If it hits with the opposite normal, the surface is a mesh and its normal says nothing about the outside. Then:
+
+- the push goes to the side where the centre of the corpse is;
+- except when that is less than 5 units (35 game units) under a surface no steeper than 60 degrees: then it goes up. This is a corpse lying mostly under a floor, not one with its head in a ceiling.
+
+The 5 units and 60 degrees are chosen, not measured. Still wrong: a corpse with its centre inside a wall is pushed further in, and one whose centre is more than 5 units under a mesh floor is pushed down.
+
+`tests/recovery.sh` covers these cases with a stand-in for the engine. It cannot show that the offsets match the game.
+
+To test, besides the checks in section 14: ragdoll the player on a slope, and kill a very large creature on one.
+
+## 16. Stuck tilt and sunk creatures (version 3.0)
+
+Found on 2026-12-30 by reading the memory of a paused game: 20 living actors with probe controllers around Hidden Valley, their probes compared with the land mesh under them.
+
+**Stuck tilt.** `InitFrontBack` places the probes with the phantom's rotation, which includes the pitch and roll from the previous update. On a slope the lower probes can start under the ground. Land is one-sided, so `FindSupportPoint` finds nothing and returns its end point, 25 units below the start. `CalculatePitchAndRoll` takes that as a drop and clamps to 47 degrees, which keeps the probe under the ground at the next update. Radscorpion `0015E96F` had pitch and roll both at -0.82 rad on a slope of roughly 20 degrees; its two low probes started 1.4 and 1.3 units under the land.
+
+`PlaceProbes` puts the probes around the feet (`GetPosition`, `0x00C6E300`), half the controller length up, turned by the heading only. If a probe still finds no ground, the last tilt is kept.
+
+**Why the probes must not depend on the tilt.** The probes measure the ground, the ground gives the tilt. If the tilt also moves the probes, the result feeds back into its own input, and the body can lock or swing without the creature or the ground moving:
+
+- Through the height of the probes: the lock at 47 degrees above. An earlier 3.0 build fixed only this, by giving all four probes the same height.
+- Through their horizontal position, which that build still took from the leaning body. The giant radscorpion `00157B49` stood still with a constant heading and swung by up to 10 degrees in one step, with 171 reversals in a 20 second recording; seven others moved smoothly. The likely loop, inferred from the code: the body leans, a probe slides off a rock, the ground there reads lower, the body leans back, the probe is on the rock again.
+
+Now the only inputs are where the creature stands and which way it faces. For a creature standing still on fixed ground the samples are the same every time, so the tilt settles and stays. It is also less code: the probes are computed in one place instead of taking the game's and correcting them. On five nearly level creatures the positions matched the game's own to 0.03 units. The user confirmed in game that the twitching is gone.
+
+**Distant creatures jerk when others pass: known, not fixed.** In a recording of 35 creatures (2026-12-31) distant ones tilted by more than 3 degrees in one update in 14.7% of the updates with another creature within 90 game units, and in 1.6% of those without: the rays of `FindSupportPoint` probably hit the other creature. Without the plugin it happens too. Per creature and minute, steps over 3 degrees were 33 to 45 without and 51 to 80 with it, steps over 8 degrees 9 to 17 without and 7 to 10 with it. Nobody noticed it in game, so the fix was removed again: take the four heights from the land (`0x004572E0`) when the feet are within 35 game units of it. Replayed on the recorded positions, that cut steps over 8 degrees from 290 to 5.
+
+**Launches after a stutter: vanilla bug, corrected in `src/stutter_fix.cpp`.** `bhkCharacterController::Move` (`0x00C73170`) sets the desired velocity (`+0x510`) to displacement / frame time. The displacement it gets is the one of the previous frame. With even frames that does not matter. After a frame of 0.203 s, the 60 units it covered are divided by the 0.021 s of the next: 2893 units a second instead of about 300, and the creature is shot into or off the slope.
+
+Recorded over 39402 near updates of small creatures (2026-12-31): the speed right after a stutter had a median of 964 and a maximum of 3557 game units a second. Divided by the time of the frame it belongs to, 267 and 673 at most; updates over 600 went from 1181 to 1. The hook on the near `ApplyPitchAndRoll` call runs right after the velocity is set, so it multiplies it by this frame's time / the last one's. That covers creatures that tilt, not people or the player.
+
+A recording with the fix at the same place: speed right after a stutter 289 in the median and 434 at most, rises of more than 30 units after a long frame 0 of 611 samples (13 of 666 before), sudden kicks 1.4 a minute for each creature (4.6 before). The user confirmed it in game. Only small creatures were measured. What remains are small hops without a stutter, and height jumps on switching to the distant movement; neither was looked into.
+
+Without the plugin it happens too. With the same mix of stutter lengths, rises of more than 30 units followed 3.6% of the samples without it (95% range 1.7-6.2) and 8.7% with it (6.1-11.2). Why the tilt makes it worse is not known. Checked and ruled out as the main cause: the push out of overlapping ground (`0x00CACD60`, recovery speed 1.0) and the step handling (`IsStep`, `0x00C6EB00`; its flag `0x4` is near only about 10% of the kicks).
+
+**Under-tilt.** Section 11 is right about the divisor, and the reverted correction is back. With probes that find the ground but the stock divisor, live scorpions had less than half the tilt of the slope (13 degrees on 32), with uphill legs up to 44 game units under the land.
+
+The twitching that led to the revert had two possible sources: larger tilts made probes miss the ground more often, which the placement above prevents, and rock edges. For the second, the divisor depends on how far the ground is from a plane. On a plane the front and back probes have the same mean height as the left and right ones. The divisor is `length - 2 * radius` plus 4 times the difference between those means, at most `length`, which is the stock angle. The 4 is chosen, not measured. Computed for the land under 29 living creatures, tilt divided by slope is 0.94 on average (lowest 0.71). Rocks were not measured.
+
+The hooks are on both calls to `CalculatePitchAndRoll` (`0x00C73E08` near, `0x0092FBD5` distant). They sample the ground themselves, change length and support heights only for the call and restore them. This also replaces the reset of the cached heights from section 6. Near creatures now use these samples instead of the heights of their contacts.
+
+**Jerks.** Reported in game after the changes above, with sharp turns up and back on slopes. Two causes in the code (a third, the loop above, was recorded):
+
+- Pitch and roll are measured with the heading of the last update and applied with the new one (`ApplyPitchAndRoll`, `0x00C6E420`). On a 25 degree slope a turn of 30 degrees tilts the body 12.6 degrees the wrong way, a turn of 180 degrees 50. The hooks on its two calls (`0x00C736B4` near, `0x0092FC20` distant) turn pitch and roll by the change of heading first. The old heading is read from the phantom, the new one from the quaternion.
+- The normal path sets the blend factor `+0x558` on every update (`0x0092FF5D`). The distant path never does, so it stays at 1 (jump at once) or at the last near value. It is now the frame time multiplied by 6.
+
+**Sunk creatures.** The distant path puts the feet at the navmesh height (`0x006D97B0`, called at `0x0092F9B7`). Navmesh triangles are larger than land triangles, so on slopes they can run below the land; actors were up to 35 game units under it. The normal path corrects this only above 30 units (`0x00930150`). The hook returns the land height when that is higher, using the land of the cell passed to the call, so interiors and other worldspaces are not affected. A navmesh above the land (bridges, rocks) is kept.
+
+Limits:
+
+- The height correction applies to the distant path only. A creature that is already less than 30 units under the land when it comes close stays there until it is far away again.
+- The land is not the only ground: a navmesh that runs below a rock or a building floor still puts the feet inside it.

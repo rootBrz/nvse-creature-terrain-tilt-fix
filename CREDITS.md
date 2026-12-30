@@ -13,9 +13,8 @@
 - Only the declarations required by this plugin are included.
 
 **WallSoGB / Fallout-Real-Time-Menus (RTM)**
-- `HookUtils::CallDetour` and the SafeWrite memory-patching implementation used by this plugin.
+- Versions up to 2.3 used its `HookUtils::CallDetour` and SafeWrite code (GPL-3.0). It is no longer included.
 - Upstream: <https://github.com/WallSoGB/Fallout-Real-Time-Menus>
-- RTM is distributed under GPL-3.0. Its `shared/SafeWrite/SafeWrite.hpp` and `SafeWrite.cpp` are vendored here with that license and are compiled into the plugin.
 
 **momusdigital / fnv_decomp**
 - Decompiled Fallout: New Vegas engine source used to identify the movement and support-height behavior.

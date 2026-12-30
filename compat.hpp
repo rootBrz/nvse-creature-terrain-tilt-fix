@@ -10,14 +10,5 @@
 #include <windows.h>
 #include <cstdint>
 #include <cstdio>
-#include <type_traits>
 
 #define EXTERN_DLL_EXPORT extern "C" __declspec(dllexport)
-#ifndef DECLSPEC_NOINLINE
-#define DECLSPEC_NOINLINE __declspec(noinline)
-#endif
-#ifndef SPEC_NOINLINE
-#define SPEC_NOINLINE __declspec(noinline)
-#endif
-#define STACK_FRAME_OPT_ENABLE
-#define STACK_FRAME_OPT_RESET

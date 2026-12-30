@@ -2,6 +2,15 @@
 
 Each release needs a `## <version>` section here matching `VERSION`. The release workflow publishes that section as the GitHub release notes and fails if it is missing.
 
+## 3.0
+
+- Fixed vanilla bug: scorpions still tilted on slopes, like the yellow ones at Hidden Valley. Earlier versions fixed only part of it.
+- Fixed vanilla bug: creatures stood with their legs in the ground, or walked below it when far away.
+- Fixed vanilla bug: creatures jerked to the side when turning on a slope.
+- Fixed vanilla bug: scorpions and other creatures that tilt could fly off after the game stuttered.
+- Fixed mod bug: corpses could be pushed deeper into rocks and floors instead of out.
+- Works better alongside other mods. If one gets in the way, the log tells you which when it can.
+
 ## 2.3
 
 - Fixed: corpse penetration recovery stopped after five seconds, so corpses buried later or moved with the grab key could stay buried and twitch. For dying and dead NPCs, detection now stays on for as long as the ragdoll is moving and stops five seconds after it comes to rest. Living actors and the player retain the time limit.

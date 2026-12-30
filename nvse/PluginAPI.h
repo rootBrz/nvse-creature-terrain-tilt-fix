@@ -1,3 +1,4 @@
+// The part of the xNVSE plugin API this plugin uses.
 #pragma once
 
 #include <cstdint>
@@ -6,6 +7,10 @@ class SCRIPT_FUNCTION;
 struct ExpressionEvaluatorUtils;
 
 typedef uint32_t PluginHandle;
+
+enum {
+    kInterface_Messaging = 2,
+};
 
 struct NVSEInterface {
     uint32_t nvseVersion;
@@ -20,6 +25,25 @@ struct NVSEInterface {
     const char* (*GetRuntimeDirectory)();
     uint32_t isNogore;
     void (*InitExpressionEvaluatorUtils)(ExpressionEvaluatorUtils* utils);
+};
+
+struct NVSEMessagingInterface {
+    struct Message {
+        const char* sender;
+        uint32_t type;
+        uint32_t dataLen;
+        void* data;
+    };
+    typedef void (*EventCallback)(Message* msg);
+
+    enum {
+        kMessage_DeferredInit = 18, // game data loaded, main menu about to show
+        kMessage_MainGameLoop = 20, // once per frame
+    };
+
+    uint32_t version;
+    bool (*RegisterListener)(PluginHandle listener, const char* sender, EventCallback handler);
+    bool (*Dispatch)(PluginHandle sender, uint32_t messageType, void* data, uint32_t dataLen, const char* receiver);
 };
 
 struct PluginInfo {
