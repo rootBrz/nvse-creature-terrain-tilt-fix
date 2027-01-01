@@ -389,15 +389,16 @@ void TestTurn() {
     Expect(std::fabs(blend - 0.3f) < kFlat, "distant creatures ease into a slope");
 }
 
-void StartFrame(float seconds) {
-    *reinterpret_cast<uint32_t*>(0x211F6398) += 1;
-    frameSeconds = seconds;
-}
-
 void ReachMainLoop() {
     NVSEMessagingInterface::Message message{};
     message.type = NVSEMessagingInterface::kMessage_MainGameLoop;
     listener(&message);
+}
+
+// As the engine: the message comes first, then the timer moves on, then creatures move.
+void StartFrame(float seconds) {
+    ReachMainLoop();
+    frameSeconds = seconds;
 }
 
 void ExpectSpeed(uint32_t site, float expected, const char* name) {
@@ -413,22 +414,18 @@ void TestStutter() {
     constexpr uint32_t kNear = 0x20C736B4;
     constexpr uint32_t kDistant = 0x2092FC20;
     StartFrame(0.02f);
-    ExpectSpeed(kNear, 100, "no earlier frame known: speed is kept");
-    ReachMainLoop();
     StartFrame(0.2f);
-    ExpectSpeed(kNear, 1000, "the stutter itself, moving before the main loop message");
-    ReachMainLoop();
-    ExpectSpeed(kNear, 1000, "the stutter itself, moving after it");
-    ReachMainLoop();
-    ExpectSpeed(kNear, 1000, "a second message in the same frame changes nothing");
+    ExpectSpeed(kNear, 1000, "the stutter itself");
     StartFrame(0.02f);
-    ExpectSpeed(kNear, 10, "after the stutter, before the message");
-    ReachMainLoop();
-    ExpectSpeed(kNear, 10, "after the stutter, after the message");
+    ExpectSpeed(kNear, 10, "after the stutter");
     ExpectSpeed(kDistant, 100, "distant creatures have no such speed");
     StartFrame(0.02f);
-    ReachMainLoop();
     ExpectSpeed(kNear, 100, "even frames keep the speed");
+    StartFrame(0);
+    ExpectSpeed(kNear, 100, "a frame with the timer disabled changes nothing");
+    StartFrame(0);
+    StartFrame(0.2f);
+    ExpectSpeed(kNear, 1000, "disabled frames are skipped: the last real frame counts");
     frameSeconds = 0.05f;
 }
 
@@ -515,8 +512,6 @@ int main() {
     if (!VirtualAlloc(reinterpret_cast<void*>(0x20500000), 0x00800000, MEM_RESERVE | MEM_COMMIT,
                       PAGE_EXECUTE_READWRITE))
         return 1;
-    if (!VirtualAlloc(reinterpret_cast<void*>(0x211F0000), 0x10000, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE))
-        return 1;
     PutBranch(0x20C85750, 0xE9, Pointer(GetRouter));
     PutBranch(0x20C908C0, 0xE9, Pointer(Reserve));
     PutBranch(0x20CA175E, 0xE8, Pointer(Detect));
@@ -554,6 +549,7 @@ int main() {
     TestTilt();
     TestTurn();
     TestHeight();
+    ExpectSpeed(0x20C736B4, 100, "no earlier frame known: speed is kept");
     TestHookReport();
     TestStutter();
     printf("recovery: %s\n", failures ? "FAILED" : "PASS");

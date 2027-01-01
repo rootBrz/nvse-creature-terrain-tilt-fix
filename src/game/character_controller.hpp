@@ -62,19 +62,8 @@ static_assert(offsetof(CharacterController, radius) == 0x5F0);
 static_assert(offsetof(CharacterController, length) == 0x5F4);
 static_assert(sizeof(CharacterController) == 0x600);
 
-struct FrameTimer {
-    uint8_t pad00[4];
-    uint32_t milliseconds;
-};
-static_assert(offsetof(FrameTimer, milliseconds) == 4);
-
 inline float GetFrameSeconds() {
-    return ThisCall<float>(addr::kGetFrameSeconds, &At<FrameTimer>(addr::kFrameTimer));
-}
-
-// Different in every frame, and stands still while the game is paused.
-inline uint32_t GetFrameTimestamp() {
-    return At<FrameTimer>(addr::kFrameTimer).milliseconds;
+    return ThisCall<float>(addr::kGetFrameSeconds, reinterpret_cast<void*>(addr::kFrameTimer));
 }
 
 inline Vector GetFeetPosition(CharacterController& controller) {

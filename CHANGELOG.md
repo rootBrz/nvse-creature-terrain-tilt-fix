@@ -2,6 +2,10 @@
 
 Each release needs a `## <version>` section here matching `VERSION`. The release workflow publishes that section as the GitHub release notes and fails if it is missing.
 
+## 3.1
+
+- Fixed mod bug: creatures could still fly off after the game stuttered if NVTF (New Vegas Tick Fix) wasn't installed or its FPS fix was off.
+
 ## 3.0
 
 - Fixed vanilla bug: scorpions still tilted on slopes, like the yellow ones at Hidden Valley. Earlier versions fixed only part of it.

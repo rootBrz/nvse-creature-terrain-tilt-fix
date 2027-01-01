@@ -13,7 +13,7 @@
 namespace {
 
 constexpr char kPluginName[] = "Creature Terrain Tilt Fix";
-constexpr uint32_t kPluginVersion = 300;
+constexpr uint32_t kPluginVersion = 310;
 constexpr uint32_t kRuntime_1_4_0_525 = 0x040020D0;
 
 // On the first frame, not in DeferredInit: other plugins may still patch there.
